@@ -12,6 +12,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
     steps:
@@ -28,6 +29,8 @@ jobs:
           ruff check .
           ruff format --check .
       - name: Test (pytest)
+        if: success() || failure()
         run: pytest -v
       - name: Python security lint (bandit)
+        if: success() || failure()
         run: bandit -c pyproject.toml -r app
