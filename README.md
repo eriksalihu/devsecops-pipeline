@@ -19,11 +19,11 @@ Most security problems that reach production were visible in the code earlier: a
 - ✅ Python security linting with Bandit
 - ✅ Dependency audit of the pinned requirements with pip-audit
 - ✅ Container image scan (vulnerabilities, secrets, misconfigurations) and Dockerfile scan with Trivy
-- ✅ Lint and format checks with Ruff, tests with pytest on Python 3.11, 3.12 and 3.13
+- ✅ Lint and format checks with Ruff, tests with pytest on Python 3.11 to 3.15
 - ✅ Weekly scheduled scan, so new CVEs are found even when the code does not change
 - ✅ Supply-chain hardening: actions pinned to commit SHAs, scanner binaries checked against SHA-256 checksums, read-only workflow token, no persisted git credentials
 - ✅ Dependabot updates for pip packages, the Docker base image and the pinned actions
-- ☐ CodeQL code scanning (needs the repository to be public, or GitHub Advanced Security)
+- ✅ CodeQL code scanning (GitHub default setup), secret scanning with push protection, private vulnerability reporting
 - ☐ Upload results as SARIF so findings appear in the Security tab
 - ☐ Sign the container image with cosign and generate an SBOM
 
@@ -46,7 +46,7 @@ flowchart LR
     dev --> sec[Security workflow]
     cron[Weekly schedule] --> sec
     ci --> ruff[Ruff lint and format]
-    ci --> pytest[pytest on 3.11 to 3.13]
+    ci --> pytest[pytest on 3.11 to 3.15]
     ci --> bandit[Bandit]
     sec --> gitleaks[gitleaks: git history]
     sec --> semgrep[Semgrep: source code]
@@ -116,16 +116,18 @@ pip-audit  No known vulnerabilities found
 trivy      notes-api (debian 13.8): 183 vulnerabilities reported, 0 HIGH/CRITICAL with a fix available
 ```
 
+A test pull request that replaced a parameterised query with an f-string ([#2](https://github.com/eriksalihu/devsecops-pipeline/pull/2), closed without merging) was blocked by Ruff's `S608` rule.
+
 Run #1 was blocked: Trivy found 12 HIGH vulnerabilities with fixes available, in Debian's OpenSSL and zstd packages and in Python packaging tools that came with the base image. How they were fixed is in [docs/FINDINGS.md](docs/FINDINGS.md).
 
 ## How it works
 
 Two workflows run on every push to `main` and every pull request:
 
-- **CI** (`.github/workflows/ci.yml`) checks code quality and correctness: Ruff, the pytest suite on three Python versions, and Bandit.
+- **CI** (`.github/workflows/ci.yml`) checks code quality and correctness: Ruff, the pytest suite on five Python versions, and Bandit. Every check runs even if an earlier one fails, so one push shows all problems at once.
 - **Security** (`.github/workflows/security.yml`) runs four independent jobs, so one failure does not hide another:
   - **gitleaks** scans every commit, not only the latest files, because a secret that was committed and then deleted is still in the history.
-  - **Semgrep** looks for insecure patterns in the source, such as SQL built from strings, `debug=True` or hard-coded credentials.
+  - **Semgrep** looks for insecure patterns in the source, such as `debug=True`, hard-coded credentials or SQL built from strings. Its community rules have gaps: it missed the f-string query in the break-it test, which Ruff caught.
   - **pip-audit** compares the pinned versions in `requirements.txt` with known vulnerabilities.
   - **Trivy** builds the image, reports every finding, then fails only on HIGH or CRITICAL vulnerabilities that have a fix available, and on serious Dockerfile misconfigurations. Unfixed base-image CVEs are reported but do not block, because there is nothing to upgrade to yet.
 
@@ -152,11 +154,6 @@ The results of the first pipeline runs are in [docs/FINDINGS.md](docs/FINDINGS.m
 - One shared API key, no user accounts and no rate limiting. It is a pipeline demo, not a production API.
 - Scanners find known patterns and known CVEs. A clean run does not prove the code is secure.
 - Semgrep downloads its rule packs from the Semgrep registry at run time, so those rules can change between runs.
-- CodeQL is not enabled because code scanning is not available for private personal repositories.
-
-## What I learned
-
-<!-- Erik: write this yourself after working through the project. -->
 
 ## License
 
