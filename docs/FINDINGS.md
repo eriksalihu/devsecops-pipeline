@@ -54,7 +54,33 @@ Security workflow run #3, on commit `194d61f`, 7 December 2026.
 
 The informational Trivy report still lists 183 Debian package vulnerabilities of all severities. These have no fixed version in Debian yet, so there is nothing to upgrade to. They are reported on every run and the weekly scheduled scan, and the gate will fail as soon as a HIGH or CRITICAL one gets a fix. Every Python package the report lists in the image (Flask, gunicorn and their dependencies) shows 0 known vulnerabilities, and msgpack, setuptools and urllib3 are gone.
 
+## Break-it test: pull request #2
+
+To check that the pipeline blocks insecure code, pull request [#2](https://github.com/eriksalihu/devsecops-pipeline/pull/2) changed `get_note` to build its SQL query with an f-string:
+
+```python
+row = conn.execute(f"SELECT id, title, body, created_at FROM notes WHERE id = {note_id}").fetchone()
+```
+
+| Check | Result |
+|---|---|
+| Ruff | **Failed**: `S608 Possible SQL injection vector through string-based query construction` at `app/notes.py:86` |
+| Bandit | Did not run, because it was a later step in the same job (see below) |
+| Semgrep | Passed: the community Python and Flask rule packs did not flag this sqlite3 query |
+| gitleaks, pip-audit, Trivy | Passed (nothing for them to find) |
+
+The pull request was closed without merging and its branch was deleted.
+
+Two lessons:
+
+1. **Overlapping tools matter.** Semgrep missed this pattern; Ruff's Bandit-derived `S` rules caught it. Running the same Bandit check locally (`B608`) also flags it. No single scanner is enough.
+2. **A failed step should not hide the others.** Bandit was skipped because Ruff failed first, and the other Python versions were cancelled. The CI workflow now uses `fail-fast: false` and `if: success() || failure()` on the pytest and Bandit steps, so one push reports every problem.
+
+## Base image update
+
+Dependabot's pull request #1 moved the base image from `python:3.13-slim` to `python:3.15-slim`. Before merging it, Python 3.14 and 3.15 were added to the CI matrix, and all five versions passed. The Security workflow, including the Trivy gate, passed on the pull request.
+
 ## Open items
 
-- Dependabot opened a pull request to move the base image from `python:3.13-slim` to `python:3.15-slim`. It needs review: the CI matrix tests Python 3.11 to 3.13, so 3.15 should be added to the matrix before the image moves to it.
-- A smaller base image (for example a distroless Python image) would remove most of the 183 unfixed Debian findings. Not done yet.
+- A smaller base image (for example a distroless Python image) would remove most of the unfixed Debian findings. Not done yet.
+- A custom Semgrep rule for string-built `sqlite3` queries would close the gap found in the break-it test.
