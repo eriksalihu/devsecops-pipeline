@@ -82,9 +82,8 @@ def list_notes() -> Response:
 @bp.get("/<int:note_id>")
 def get_note(note_id: int) -> Response:
     with connect() as conn:
-        row = conn.execute(
-            "SELECT id, title, body, created_at FROM notes WHERE id = ?", (note_id,)
-        ).fetchone()
+        # DEMO ONLY: string-built SQL. The pipeline should block this change.
+        row = conn.execute(f"SELECT id, title, body, created_at FROM notes WHERE id = {note_id}").fetchone()
     if row is None:
         abort(404)
     return jsonify(row_to_dict(row))
